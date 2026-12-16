@@ -1,4 +1,4 @@
-# Python virtual environment
+# Python virtual environments
 venv/
 .venv/
 
@@ -8,9 +8,22 @@ __pycache__/
 
 # Environment variables and secrets
 .env
+.env.*
 
-# IDE settings
+# Runtime data
+data/*
+!data/.gitkeep
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Checkpoints and logs
+checkpoints/
+logs/
+*.log
+
+# IDE and operating system files
 .vscode/
-
-# Operating system files
 .DS_Store
