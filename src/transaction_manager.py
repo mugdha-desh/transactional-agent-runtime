@@ -45,12 +45,19 @@ class TransactionManager:
         checkpoint_id = None
 
         try:
+
             if request.operation_type in ["modify", "delete"]:
+
                 checkpoint_id = self.checkpoint_manager.create_checkpoint(
-                    request.target
+                    request.target,
+                    request.operation_id
                 )
 
             result = self.sandbox.execute(request)
+
+            # Mark the checkpoint committed after successful execution
+            if checkpoint_id is not None:
+                self.checkpoint_manager.commit_checkpoint(checkpoint_id)
 
             transaction_result = {
                 "status": "SUCCESS",
@@ -61,6 +68,7 @@ class TransactionManager:
         except Exception as error:
 
             if checkpoint_id is not None:
+
                 try:
                     self.checkpoint_manager.restore_checkpoint(
                         checkpoint_id
@@ -73,6 +81,7 @@ class TransactionManager:
                     }
 
                 except Exception as recovery_error:
+
                     transaction_result = {
                         "status": "RECOVERY_FAILED",
                         "risk": risk_level,
@@ -80,6 +89,7 @@ class TransactionManager:
                     }
 
             else:
+
                 transaction_result = {
                     "status": "FAILED",
                     "risk": risk_level,

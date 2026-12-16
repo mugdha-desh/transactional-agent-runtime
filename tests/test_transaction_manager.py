@@ -1,6 +1,7 @@
 
 import tempfile
 import unittest
+import sqlite3
 from pathlib import Path
 
 from src.operation import OperationRequest
@@ -14,15 +15,20 @@ from src.transaction_manager import TransactionManager
 class TestTransactionManager(unittest.TestCase):
 
     def setUp(self):
+
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
 
         self.sandbox = Sandbox(self.root / "data")
+
         self.checkpoint_manager = CheckpointManager(
             self.sandbox,
-            self.root / "checkpoints"
+            self.root / "checkpoints",
+            self.root / "transactions.db"
         )
+
         self.classifier = RiskClassifier()
+
         self.logger = TransactionLogger(
             self.root / "transactions.db"
         )
@@ -38,6 +44,7 @@ class TestTransactionManager(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_successful_create_and_logging(self):
+
         request = OperationRequest(
             operation_id="TEST001",
             operation_type="create",
@@ -50,6 +57,7 @@ class TestTransactionManager(unittest.TestCase):
         self.assertEqual(result["status"], "SUCCESS")
 
         file_path = self.root / "data" / "sample.txt"
+
         self.assertTrue(file_path.exists())
         self.assertEqual(file_path.read_text(), "Hello Transaction")
 
@@ -60,6 +68,7 @@ class TestTransactionManager(unittest.TestCase):
         self.assertEqual(transactions[0]["status"], "SUCCESS")
 
     def test_rollback_after_execution_failure(self):
+
         file_path = self.root / "data" / "sample.txt"
         file_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.write_text("Original Content")
@@ -79,7 +88,10 @@ class TestTransactionManager(unittest.TestCase):
             content="Modified Content"
         )
 
-        result = self.manager.execute_transaction(request, approved=True)
+        result = self.manager.execute_transaction(
+            request,
+            approved=True
+        )
 
         self.assertEqual(result["status"], "ROLLED_BACK")
         self.assertEqual(file_path.read_text(), "Original Content")
@@ -91,6 +103,7 @@ class TestTransactionManager(unittest.TestCase):
         self.assertEqual(transactions[0]["status"], "ROLLED_BACK")
 
     def test_rollback_after_delete_failure(self):
+
         file_path = self.root / "data" / "important.txt"
         file_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.write_text("Important Data")
@@ -109,7 +122,10 @@ class TestTransactionManager(unittest.TestCase):
             target="important.txt"
         )
 
-        result = self.manager.execute_transaction(request, approved=True)
+        result = self.manager.execute_transaction(
+            request,
+            approved=True
+        )
 
         self.assertEqual(result["status"], "ROLLED_BACK")
         self.assertTrue(file_path.exists())
@@ -121,7 +137,49 @@ class TestTransactionManager(unittest.TestCase):
         self.assertEqual(transactions[0]["operation_id"], "TEST003")
         self.assertEqual(transactions[0]["status"], "ROLLED_BACK")
 
+    def test_pending_checkpoint_recovers_after_manager_restart(self):
 
+        file_path = self.root / "data" / "persistent.txt"
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_text("Original Content")
+
+        checkpoint_id = self.checkpoint_manager.create_checkpoint(
+            "persistent.txt",
+            "TEST004"
+        )
+
+        file_path.write_text("Modified Content")
+
+        # Simulate application restart by creating a new manager
+        restarted_manager = CheckpointManager(
+            self.sandbox,
+            self.root / "checkpoints",
+            self.root / "transactions.db"
+        )
+
+        self.assertEqual(
+            file_path.read_text(),
+            "Original Content"
+        )
+
+        self.assertEqual(
+            restarted_manager.recovery_results[0]["checkpoint_id"],
+            checkpoint_id
+        )
+
+        self.assertEqual(
+            restarted_manager.recovery_results[0]["status"],
+            "ROLLED_BACK"
+        )
+
+        with sqlite3.connect(self.root / "transactions.db") as connection:
+
+            row = connection.execute("""
+                SELECT status FROM checkpoints
+                WHERE checkpoint_id = ?
+            """, (checkpoint_id,)).fetchone()
+
+        self.assertEqual(row[0], "ROLLED_BACK")
 
 
 if __name__ == "__main__":

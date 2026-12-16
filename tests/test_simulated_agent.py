@@ -21,7 +21,8 @@ class TestSimulatedAgent(unittest.TestCase):
 
         checkpoint_manager = CheckpointManager(
             sandbox,
-            self.root / "checkpoints"
+            self.root / "checkpoints",
+            self.root / "transactions.db"
         )
 
         classifier = RiskClassifier()
