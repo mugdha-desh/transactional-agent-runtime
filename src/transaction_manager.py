@@ -1,7 +1,9 @@
+
 from src.risk_classifier import RiskClassifier
 from src.checkpoint_manager import CheckpointManager
 from src.sandbox import Sandbox
 from src.transaction_logger import TransactionLogger
+from src.risk_policy import RiskPolicy
 
 
 class TransactionManager:
@@ -11,10 +13,35 @@ class TransactionManager:
         self.classifier = classifier
         self.checkpoint_manager = checkpoint_manager
         self.logger = logger
+        self.risk_policy = RiskPolicy()
 
-    def execute_transaction(self, request):
+    def execute_transaction(self, request, approved=False):
 
         risk_level = self.classifier.classify(request)
+
+        decision = self.risk_policy.evaluate(
+            risk_level,
+            approved
+        )
+
+        if not decision["allowed"]:
+
+            status = (
+                "APPROVAL_REQUIRED"
+                if decision["approval_required"]
+                else "BLOCKED"
+            )
+
+            transaction_result = {
+                "status": status,
+                "risk": risk_level,
+                "message": decision["message"]
+            }
+
+            self.logger.log_transaction(request, transaction_result)
+
+            return transaction_result
+
         checkpoint_id = None
 
         try:
@@ -59,7 +86,6 @@ class TransactionManager:
                     "message": str(error)
                 }
 
-        # Automatically record the transaction
         self.logger.log_transaction(request, transaction_result)
 
         return transaction_result

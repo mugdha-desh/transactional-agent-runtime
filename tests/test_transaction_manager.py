@@ -79,7 +79,7 @@ class TestTransactionManager(unittest.TestCase):
             content="Modified Content"
         )
 
-        result = self.manager.execute_transaction(request)
+        result = self.manager.execute_transaction(request, approved=True)
 
         self.assertEqual(result["status"], "ROLLED_BACK")
         self.assertEqual(file_path.read_text(), "Original Content")
@@ -109,7 +109,7 @@ class TestTransactionManager(unittest.TestCase):
             target="important.txt"
         )
 
-        result = self.manager.execute_transaction(request)
+        result = self.manager.execute_transaction(request, approved=True)
 
         self.assertEqual(result["status"], "ROLLED_BACK")
         self.assertTrue(file_path.exists())

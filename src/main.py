@@ -65,6 +65,36 @@ def main():
 
         result = agent.submit_operation(operation_data)
 
+        if result["status"] == "APPROVAL_REQUIRED":
+
+            print("\n===== APPROVAL REQUIRED =====")
+            print("Risk Level:", result["risk"])
+            print("Details:", result["message"])
+
+            if result["risk"] == "MEDIUM":
+                confirmation = input(
+                    "Enter YES to approve this modification: "
+                )
+                approved = confirmation == "YES"
+
+            else:
+                confirmation = input(
+                    "Type DELETE to approve this deletion: "
+                )
+                approved = confirmation == "DELETE"
+
+            if approved:
+                result = agent.submit_operation(
+                    operation_data,
+                    approved=True
+                )
+            else:
+                result = {
+                    "status": "REJECTED",
+                    "risk": result["risk"],
+                    "message": "User did not approve the operation."
+                }
+
         print("\n===== TRANSACTION RESULT =====")
         print("Status:", result["status"])
         print("Risk Level:", result["risk"])
