@@ -7,6 +7,7 @@ from src.checkpoint_manager import CheckpointManager
 from src.transaction_logger import TransactionLogger
 from src.transaction_manager import TransactionManager
 from src.simulated_agent import SimulatedAgent
+from src.llm_agent import GroqAgent
 
 
 def main():
@@ -28,77 +29,93 @@ def main():
 
     agent = SimulatedAgent(manager)
 
+    llm = GroqAgent()
+
+    print("\n===== TRANSACTIONAL AGENT RUNTIME =====")
+    print("Powered by Groq LLM")
+    print("Enter natural-language instructions.")
+    print("Type EXIT to quit.")
+
+    if checkpoint_manager.recovery_results:
+        print("\n===== STARTUP RECOVERY =====")
+
+        for recovery in checkpoint_manager.recovery_results:
+            print(
+                "Checkpoint:",
+                recovery["checkpoint_id"],
+                "| Status:",
+                recovery["status"]
+            )
+
     while True:
 
-        print("\n===== TRANSACTIONAL AGENT RUNTIME =====")
-        print("1. Create File")
-        print("2. Modify File")
-        print("3. Delete File")
-        print("4. Exit")
+        instruction = input("\nEnter your instruction: ").strip()
 
-        choice = input("\nEnter your choice: ")
-
-        if choice == "4":
+        if instruction.upper() == "EXIT":
             print("Exiting Transactional Runtime.")
             break
 
-        if choice not in ["1", "2", "3"]:
-            print("Invalid choice. Try again.")
+        if not instruction:
+            print("Please enter an instruction.")
             continue
 
-        filename = input("Enter filename: ")
+        try:
 
-        operation_types = {
-            "1": "create",
-            "2": "modify",
-            "3": "delete"
-        }
+            # Step 1: Convert natural language into a structured operation
+            operation_data = llm.interpret_instruction(instruction)
 
-        operation_data = {
-            "operation_id": str(uuid.uuid4()),
-            "operation_type": operation_types[choice],
-            "target": filename
-        }
+            print("\n===== LLM GENERATED OPERATION =====")
+            print("Operation:", operation_data["operation_type"])
+            print("Target:", operation_data["target"])
 
-        if choice in ["1", "2"]:
-            operation_data["content"] = input("Enter file content: ")
+            if operation_data["operation_type"] != "delete":
+                print("Content:", operation_data["content"])
 
-        result = agent.submit_operation(operation_data)
+            # Step 2: Submit operation to the transactional safety layer
+            result = agent.submit_operation(operation_data)
 
-        if result["status"] == "APPROVAL_REQUIRED":
+            # Step 3: Request approval when required
+            if result["status"] == "APPROVAL_REQUIRED":
 
-            print("\n===== APPROVAL REQUIRED =====")
+                print("\n===== APPROVAL REQUIRED =====")
+                print("Risk Level:", result["risk"])
+                print("Details:", result["message"])
+
+                if result["risk"] == "MEDIUM":
+                    confirmation = input(
+                        "Enter YES to approve this modification: "
+                    )
+                    approved = confirmation == "YES"
+
+                else:
+                    confirmation = input(
+                        "Type DELETE to approve this deletion: "
+                    )
+                    approved = confirmation == "DELETE"
+
+                if approved:
+                    result = agent.submit_operation(
+                        operation_data,
+                        approved=True
+                    )
+
+                else:
+                    result = {
+                        "status": "REJECTED",
+                        "risk": result["risk"],
+                        "message": "User did not approve the operation."
+                    }
+
+            # Step 4: Display final transaction result
+            print("\n===== TRANSACTION RESULT =====")
+            print("Status:", result["status"])
             print("Risk Level:", result["risk"])
             print("Details:", result["message"])
 
-            if result["risk"] == "MEDIUM":
-                confirmation = input(
-                    "Enter YES to approve this modification: "
-                )
-                approved = confirmation == "YES"
+        except Exception as error:
 
-            else:
-                confirmation = input(
-                    "Type DELETE to approve this deletion: "
-                )
-                approved = confirmation == "DELETE"
-
-            if approved:
-                result = agent.submit_operation(
-                    operation_data,
-                    approved=True
-                )
-            else:
-                result = {
-                    "status": "REJECTED",
-                    "risk": result["risk"],
-                    "message": "User did not approve the operation."
-                }
-
-        print("\n===== TRANSACTION RESULT =====")
-        print("Status:", result["status"])
-        print("Risk Level:", result["risk"])
-        print("Details:", result["message"])
+            print("\n===== LLM / EXECUTION ERROR =====")
+            print("Details:", str(error))
 
 
 if __name__ == "__main__":
