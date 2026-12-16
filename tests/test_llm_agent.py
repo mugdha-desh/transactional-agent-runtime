@@ -9,15 +9,17 @@ from src.llm_agent import GroqAgent
 class TestGroqAgent(unittest.TestCase):
 
     def setUp(self):
-
         self.client = Mock()
         self.agent = GroqAgent(client=self.client)
 
-    def mock_response(self, operation):
+    def mock_response(
+        self,
+        operation,
+        function_name="submit_file_operation"
+    ):
 
         tool_call = Mock()
-
-        tool_call.function.name = "submit_file_operation"
+        tool_call.function.name = function_name
         tool_call.function.arguments = json.dumps(operation)
 
         message = Mock()
@@ -36,9 +38,7 @@ class TestGroqAgent(unittest.TestCase):
             "content": "Hello from Groq"
         })
 
-        result = self.agent.interpret_instruction(
-            "Create report.txt"
-        )
+        result = self.agent.interpret_instruction("Create report.txt")
 
         self.assertEqual(result["operation_type"], "create")
         self.assertEqual(result["target"], "report.txt")
@@ -53,9 +53,7 @@ class TestGroqAgent(unittest.TestCase):
             "content": ""
         })
 
-        result = self.agent.interpret_instruction(
-            "Delete old.txt"
-        )
+        result = self.agent.interpret_instruction("Delete old.txt")
 
         self.assertEqual(result["operation_type"], "delete")
         self.assertIsNone(result["content"])
@@ -113,6 +111,58 @@ class TestGroqAgent(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             self.agent.interpret_instruction("Create a report")
+
+    def test_interpret_multiple_operations(self):
+
+        self.mock_response(
+            {
+                "operations": [
+                    {
+                        "operation_type": "create",
+                        "target": "report.txt",
+                        "content": "Project Report"
+                    },
+                    {
+                        "operation_type": "create",
+                        "target": "summary.txt",
+                        "content": "Project Summary"
+                    }
+                ]
+            },
+            function_name="submit_workflow"
+        )
+
+        result = self.agent.interpret_workflow(
+            "Create a report and a summary file"
+        )
+
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0]["operation_type"], "create")
+        self.assertEqual(result[0]["target"], "report.txt")
+        self.assertEqual(result[1]["target"], "summary.txt")
+        self.assertTrue(result[0]["operation_id"])
+        self.assertTrue(result[1]["operation_id"])
+
+    def test_reject_workflow_with_too_many_operations(self):
+
+        operations = [
+            {
+                "operation_type": "create",
+                "target": f"file{i}.txt",
+                "content": "Test"
+            }
+            for i in range(6)
+        ]
+
+        self.mock_response(
+            {"operations": operations},
+            function_name="submit_workflow"
+        )
+
+        with self.assertRaises(ValueError):
+            self.agent.interpret_workflow(
+                "Create six files"
+            )
 
 
 if __name__ == "__main__":

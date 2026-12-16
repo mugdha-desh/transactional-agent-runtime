@@ -11,6 +11,7 @@ from groq import Groq
 class GroqAgent:
 
     MAX_CONTENT_LENGTH = 1_000_000
+    MAX_WORKFLOW_STEPS = 5
 
     def __init__(self, client=None, model="openai/gpt-oss-20b"):
 
@@ -29,106 +30,17 @@ class GroqAgent:
         self.client = client
         self.model = model
 
-    def interpret_instruction(self, instruction):
-
-        if not isinstance(instruction, str) or not instruction.strip():
-            raise ValueError("Instruction cannot be empty.")
-
-        tools = [
-            {
-                "type": "function",
-                "function": {
-                    "name": "submit_file_operation",
-                    "description": (
-                        "Convert the user's instruction into a file "
-                        "operation. Never execute it."
-                    ),
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "operation_type": {
-                                "type": "string",
-                                "enum": ["create", "modify", "delete"]
-                            },
-                            "target": {
-                                "type": "string",
-                                "description": "Relative filename inside the sandbox"
-                            },
-                            "content": {
-                                "type": "string",
-                                "description": (
-                                    "File content for create or modify. "
-                                    "Use an empty string for delete."
-                                )
-                            }
-                        },
-                        "required": [
-                            "operation_type",
-                            "target",
-                            "content"
-                        ],
-                        "additionalProperties": False
-                    }
-                }
-            }
-        ]
-
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Convert user instructions into file operations. "
-                        "Only create, modify, or delete files. "
-                        "Do not invent filenames or file content. "
-                        "If the instruction is ambiguous or missing "
-                        "essential information, do not call the function. "
-                        "Never execute operations yourself."
-                    )
-                },
-                {
-                    "role": "user",
-                    "content": instruction
-                }
-            ],
-            tools=tools,
-            tool_choice="auto",
-            parallel_tool_calls=False,
-            temperature=0
-        )
-
-        message = response.choices[0].message
-
-        if not message.tool_calls:
-            raise ValueError(
-                "The LLM could not generate a valid file operation."
-            )
-
-        if len(message.tool_calls) != 1:
-            raise ValueError("Only one operation is allowed per request.")
-
-        tool_call = message.tool_calls[0]
-
-        if tool_call.function.name != "submit_file_operation":
-            raise ValueError("Unexpected function returned by the LLM.")
-
-        try:
-            operation = json.loads(tool_call.function.arguments)
-        except (json.JSONDecodeError, TypeError):
-            raise ValueError("Invalid operation returned by the LLM.")
+    def _validate_operation(self, operation):
 
         if not isinstance(operation, dict):
             raise ValueError("Operation must be a valid object.")
 
         required_fields = {
-            "operation_type",
-            "target",
-            "content"
+            "operation_type", "target", "content"
         }
 
         if set(operation.keys()) != required_fields:
-            raise ValueError("Operation contains missing or unexpected fields.")
+            raise ValueError("Missing or unexpected operation fields.")
 
         operation_type = operation["operation_type"]
         target = operation["target"]
@@ -146,8 +58,6 @@ class GroqAgent:
             raise ValueError("Invalid target filename.")
 
         target = target.strip()
-
-        # Reject absolute paths and directory traversal attempts
         target_path = Path(target)
 
         if (
@@ -177,3 +87,149 @@ class GroqAgent:
             "target": target,
             "content": content
         }
+
+    def _get_operation_schema(self):
+
+        return {
+            "type": "object",
+            "properties": {
+                "operation_type": {
+                    "type": "string",
+                    "enum": ["create", "modify", "delete"]
+                },
+                "target": {
+                    "type": "string",
+                    "description": "Relative filename inside the sandbox"
+                },
+                "content": {
+                    "type": "string",
+                    "description": (
+                        "Content for create or modify. "
+                        "Empty string for delete."
+                    )
+                }
+            },
+            "required": [
+                "operation_type",
+                "target",
+                "content"
+            ],
+            "additionalProperties": False
+        }
+
+    def _request_tool(self, instruction, tool_name, description, parameters):
+
+        if not isinstance(instruction, str) or not instruction.strip():
+            raise ValueError("Instruction cannot be empty.")
+
+        tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool_name,
+                    "description": description,
+                    "parameters": parameters
+                }
+            }
+        ]
+
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Convert user instructions into structured file "
+                        "operations. Only create, modify, or delete files. "
+                        "Never invent filenames or file content. "
+                        "Do not execute operations. If the instruction "
+                        "is ambiguous or lacks essential information, "
+                        "do not call the function."
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": instruction
+                }
+            ],
+            tools=tools,
+            tool_choice="auto",
+            parallel_tool_calls=False,
+            temperature=0
+        )
+
+        message = response.choices[0].message
+
+        if not message.tool_calls:
+            raise ValueError(
+                "The LLM could not generate a valid operation."
+            )
+
+        if len(message.tool_calls) != 1:
+            raise ValueError("Unexpected number of tool calls.")
+
+        tool_call = message.tool_calls[0]
+
+        if tool_call.function.name != tool_name:
+            raise ValueError("Unexpected function returned by the LLM.")
+
+        try:
+            return json.loads(tool_call.function.arguments)
+        except (json.JSONDecodeError, TypeError):
+            raise ValueError("Invalid JSON returned by the LLM.")
+
+    def interpret_instruction(self, instruction):
+
+        operation = self._request_tool(
+            instruction,
+            "submit_file_operation",
+            "Generate one structured file operation.",
+            self._get_operation_schema()
+        )
+
+        return self._validate_operation(operation)
+
+    def interpret_workflow(self, instruction):
+
+        parameters = {
+            "type": "object",
+            "properties": {
+                "operations": {
+                    "type": "array",
+                    "items": self._get_operation_schema(),
+                    "minItems": 1,
+                    "maxItems": self.MAX_WORKFLOW_STEPS
+                }
+            },
+            "required": ["operations"],
+            "additionalProperties": False
+        }
+
+        workflow = self._request_tool(
+            instruction,
+            "submit_workflow",
+            (
+                "Convert the instruction into an ordered workflow "
+                "containing up to five file operations."
+            ),
+            parameters
+        )
+
+        if not isinstance(workflow, dict):
+            raise ValueError("Invalid workflow returned by the LLM.")
+
+        if set(workflow.keys()) != {"operations"}:
+            raise ValueError("Invalid workflow structure.")
+
+        operations = workflow["operations"]
+
+        if not isinstance(operations, list):
+            raise ValueError("Workflow operations must be a list.")
+
+        if not 1 <= len(operations) <= self.MAX_WORKFLOW_STEPS:
+            raise ValueError("Workflow must contain between 1 and 5 steps.")
+
+        return [
+            self._validate_operation(operation)
+            for operation in operations
+        ]

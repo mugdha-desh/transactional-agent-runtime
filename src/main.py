@@ -1,6 +1,4 @@
 
-import uuid
-
 from src.sandbox import Sandbox
 from src.risk_classifier import RiskClassifier
 from src.checkpoint_manager import CheckpointManager
@@ -8,6 +6,28 @@ from src.transaction_logger import TransactionLogger
 from src.transaction_manager import TransactionManager
 from src.simulated_agent import SimulatedAgent
 from src.llm_agent import GroqAgent
+from src.workflow_manager import WorkflowManager
+
+
+def request_approval(result, operation):
+
+    print("\n===== APPROVAL REQUIRED =====")
+    print("Operation:", operation["operation_type"])
+    print("Target:", operation["target"])
+    print("Risk Level:", result["risk"])
+    print("Details:", result["message"])
+
+    if result["risk"] == "MEDIUM":
+        confirmation = input(
+            "Enter YES to approve this modification: "
+        )
+        return confirmation == "YES"
+
+    confirmation = input(
+        "Type DELETE to approve this deletion: "
+    )
+
+    return confirmation == "DELETE"
 
 
 def main():
@@ -31,12 +51,20 @@ def main():
 
     llm = GroqAgent()
 
+    workflow_manager = WorkflowManager(
+        agent,
+        sandbox,
+        checkpoint_manager
+    )
+
     print("\n===== TRANSACTIONAL AGENT RUNTIME =====")
     print("Powered by Groq LLM")
-    print("Enter natural-language instructions.")
+    print("Multi-step workflow execution enabled.")
+    print("Maximum operations per workflow: 5")
     print("Type EXIT to quit.")
 
     if checkpoint_manager.recovery_results:
+
         print("\n===== STARTUP RECOVERY =====")
 
         for recovery in checkpoint_manager.recovery_results:
@@ -61,60 +89,58 @@ def main():
 
         try:
 
-            # Step 1: Convert natural language into a structured operation
-            operation_data = llm.interpret_instruction(instruction)
+            # Step 1: Generate an ordered workflow using Groq
+            operations = llm.interpret_workflow(instruction)
 
-            print("\n===== LLM GENERATED OPERATION =====")
-            print("Operation:", operation_data["operation_type"])
-            print("Target:", operation_data["target"])
+            print("\n===== GENERATED WORKFLOW =====")
+            print("Total operations:", len(operations))
 
-            if operation_data["operation_type"] != "delete":
-                print("Content:", operation_data["content"])
+            for index, operation in enumerate(operations, start=1):
 
-            # Step 2: Submit operation to the transactional safety layer
-            result = agent.submit_operation(operation_data)
+                print(f"\nStep {index}")
+                print("Operation:", operation["operation_type"])
+                print("Target:", operation["target"])
 
-            # Step 3: Request approval when required
-            if result["status"] == "APPROVAL_REQUIRED":
+                if operation["content"] is not None:
+                    print("Content:", operation["content"])
 
-                print("\n===== APPROVAL REQUIRED =====")
-                print("Risk Level:", result["risk"])
-                print("Details:", result["message"])
+            # Step 2: Execute the workflow through the safety layer
+            result = workflow_manager.execute_workflow(
+                operations,
+                approval_handler=request_approval
+            )
 
-                if result["risk"] == "MEDIUM":
-                    confirmation = input(
-                        "Enter YES to approve this modification: "
-                    )
-                    approved = confirmation == "YES"
-
-                else:
-                    confirmation = input(
-                        "Type DELETE to approve this deletion: "
-                    )
-                    approved = confirmation == "DELETE"
-
-                if approved:
-                    result = agent.submit_operation(
-                        operation_data,
-                        approved=True
-                    )
-
-                else:
-                    result = {
-                        "status": "REJECTED",
-                        "risk": result["risk"],
-                        "message": "User did not approve the operation."
-                    }
-
-            # Step 4: Display final transaction result
-            print("\n===== TRANSACTION RESULT =====")
+            # Step 3: Display transaction results
+            print("\n===== WORKFLOW RESULT =====")
             print("Status:", result["status"])
-            print("Risk Level:", result["risk"])
+            print("Completed Steps:", result["completed_steps"])
             print("Details:", result["message"])
+
+            print("\n===== STEP RESULTS =====")
+
+            for step in result["step_results"]:
+
+                print(
+                    "Step", step["step"],
+                    "|", step["target"],
+                    "|", step["status"]
+                )
+
+            if result["rollback_results"]:
+
+                print("\n===== ROLLBACK RESULTS =====")
+
+                for rollback in result["rollback_results"]:
+
+                    print(
+                        rollback["target"],
+                        "|",
+                        rollback["status"]
+                    )
 
         except Exception as error:
 
-            print("\n===== LLM / EXECUTION ERROR =====")
+            print("\n===== LLM / WORKFLOW ERROR =====")
             print("Details:", str(error))
 
 
