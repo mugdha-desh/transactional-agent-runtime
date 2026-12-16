@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0e16">
+<title>Nexus — Transactional Agent Runtime</title>
+<link rel="stylesheet" href="/styles.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-icon" aria-hidden="true">N</div><div><strong>Nexus<span>.</span></strong><small>TRANSACTION RUNTIME</small></div></div>
+    <div class="environment"><span id="connection-dot" class="dot neutral"></span> <span id="connection-text">Connecting…</span></div>
+    <nav aria-label="Main navigation">
+      <button data-page="overview" class="nav active"><span class="nav-icon">◫</span> Overview</button>
+      <button data-page="workspace" class="nav"><span class="nav-icon">✦</span> Agent workspace</button>
+      <button data-page="history" class="nav"><span class="nav-icon">≡</span> Transactions</button>
+      <button data-page="recovery" class="nav"><span class="nav-icon">↶</span> Recovery center</button>
+    </nav>
+    <div class="side-bottom"><div class="side-note"><span class="mini-icon">◇</span><div><b>Local runtime</b><small>Sandboxed file operations</small></div></div><div class="version">NEXUS / V1.0</div></div>
+  </aside>
+  <main>
+    <header class="topbar"><div class="crumb">Workspace <span>/</span> <strong id="crumb">Overview</strong></div><button id="refresh" class="button ghost" title="Refresh runtime data">↻ <span>Refresh</span></button></header>
+    <div id="alert" class="alert hidden" role="alert"></div>
+    <div id="page" class="page" aria-live="polite"></div>
+    <footer><span>Transactional Agent Runtime</span><span>Local development · No public access</span></footer>
+  </main>
+</div>
+</body>
+</html>
